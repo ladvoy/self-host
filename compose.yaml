@@ -1,0 +1,96 @@
+# Family bundle: ParadeDB + brain + admin UI. Butler starts only with --profile telegram.
+# Entry point is scripts/up.ps1 or scripts/up.sh — web-ui is a profile because its
+# tokens do not exist until the brain has created the project.
+name: ladvoy
+
+services:
+  db:
+    image: paradedb/paradedb:latest
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-brain}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-brain}
+      POSTGRES_DB: ${POSTGRES_DB:-brain}
+    # ParadeDB tracks Postgres 18+: data lives under /var/lib/postgresql/<major>,
+    # so the mount is the parent directory, not .../data.
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/migrate.Dockerfile
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: postgres://${POSTGRES_USER:-brain}:${POSTGRES_PASSWORD:-brain}@db:5432/${POSTGRES_DB:-brain}?sslmode=disable
+    volumes:
+      - ../brain/migrations:/migrations:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["-dir", "/migrations", "up"]
+    restart: "no"
+
+  brain:
+    build: ../brain
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-brain}:${POSTGRES_PASSWORD:-brain}@db:5432/${POSTGRES_DB:-brain}?sslmode=disable
+      BIND_ADDR: ":8080"
+    ports:
+      - "${BRAIN_PUBLISH_PORT:-8080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    profiles: ["ui"]
+    build: ../web-ui
+    env_file:
+      - .env
+      - .secrets/project.env
+    environment:
+      BRAIN_BASE_URL: http://brain:8080
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+    ports:
+      - "${WEB_PUBLISH_PORT:-3000}:3000"
+    init: true
+    depends_on:
+      brain:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/signin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  butler:
+    profiles: ["telegram"]
+    build: ../butler-bot
+    env_file:
+      - .env
+      - .secrets/project.env
+    environment:
+      BRAIN_BASE_URL: http://brain:8080
+      BINDINGS_DB_PATH: /data/bindings.json
+    volumes:
+      - butler-data:/data
+    init: true
+    depends_on:
+      brain:
+        condition: service_started
+
+volumes:
+  db-data:
+  butler-data:
