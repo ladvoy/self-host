@@ -54,8 +54,11 @@ services:
       - .secrets/project.env
     environment:
       BRAIN_BASE_URL: http://brain:8080
+      ACCOUNTS_PATH: /data/accounts.json
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
+    volumes:
+      - web-data:/data
     ports:
       - "${WEB_PUBLISH_PORT:-3000}:3000"
     init: true
@@ -94,3 +97,4 @@ services:
 volumes:
   db-data:
   butler-data:
+  web-data:
