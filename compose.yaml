@@ -54,6 +54,7 @@ services:
       - .secrets/project.env
     environment:
       BRAIN_BASE_URL: http://brain:8080
+      BRAIN_PUBLIC_URL: http://127.0.0.1:${BRAIN_PUBLISH_PORT:-8080}
       ACCOUNTS_PATH: /data/accounts.json
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
